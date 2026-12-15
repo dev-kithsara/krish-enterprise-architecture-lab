@@ -26,7 +26,7 @@ const config: AWS = {
 
     environment: {
       // Change this, push to main, and watch the pipeline deploy it.
-      SERVICE_VERSION: "1.0.0",
+      SERVICE_VERSION: "1.1.0",
       // Pretend to be a slow third-party provider (see src/lib/http.ts).
       SIMULATED_LATENCY_MS: "120",
     },
