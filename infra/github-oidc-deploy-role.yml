@@ -1,0 +1,170 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  GitHub Actions -> AWS trust (OIDC) and a deploy role for fx-rate-service.
+  Only the main branch of one GitHub repository can assume the role, and the
+  role can only touch resources named fx-rate-service-*.
+
+Parameters:
+  GitHubOwner:
+    Type: String
+    Description: GitHub user or organisation that owns the repository
+  RepositoryName:
+    Type: String
+    Description: Repository name only (no owner)
+  GitHubOwnerId:
+    Type: String
+    Default: ""
+    Description: Numeric ID of the owner. Set it (with RepositoryId) when the repository uses immutable OIDC subjects.
+  RepositoryId:
+    Type: String
+    Default: ""
+    Description: Numeric ID of the repository. Set it (with GitHubOwnerId) when the repository uses immutable OIDC subjects.
+  Branch:
+    Type: String
+    Default: main
+  ServicePrefix:
+    Type: String
+    Default: fx-rate-service
+  CreateOidcProvider:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+
+Conditions:
+  ShouldCreateProvider: !Equals [!Ref CreateOidcProvider, "true"]
+  UseImmutableSubject: !And
+    - !Not [!Equals [!Ref GitHubOwnerId, ""]]
+    - !Not [!Equals [!Ref RepositoryId, ""]]
+
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: ShouldCreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn-lint:
+        config:
+          ignore_checks: [W3037]
+    Properties:
+      RoleName: !Sub "${ServicePrefix}-github-deploy"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - ShouldCreateProvider
+                - !Ref GitHubOidcProvider
+                - !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !If
+                  - UseImmutableSubject
+                  - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${RepositoryName}@${RepositoryId}:ref:refs/heads/${Branch}"
+                  - !Sub "repo:${GitHubOwner}/${RepositoryName}:ref:refs/heads/${Branch}"
+      Policies:
+        - PolicyName: deploy-fx-rate-service
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: CloudFormationStack
+                Effect: Allow
+                Action: cloudformation:*
+                Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ServicePrefix}-*/*"
+
+              - Sid: CloudFormationReadOnlyGlobal
+                Effect: Allow
+                Action:
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:ListExports
+                  - cloudformation:DescribeStacks
+                Resource: "*"
+
+              - Sid: DeploymentBucket
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub "arn:aws:s3:::${ServicePrefix}-*"
+                  - !Sub "arn:aws:s3:::${ServicePrefix}-*/*"
+
+              - Sid: LambdaFunctions
+                Effect: Allow
+                Action: lambda:*
+                Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${ServicePrefix}-*"
+
+              - Sid: LambdaExecutionRole
+                Effect: Allow
+                Action:
+                  - iam:GetRole
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:UpdateRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:GetRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/${ServicePrefix}-*-lambdaRole"
+
+              - Sid: LogGroups
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:DeleteRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                  - logs:TagLogGroup
+                  - logs:UntagLogGroup
+                  - logs:ListTagsForResource
+                  - logs:ListTagsLogGroup
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${ServicePrefix}-*"
+
+              - Sid: LogGroupsDescribe
+                Effect: Allow
+                Action: logs:DescribeLogGroups
+                Resource: "*"
+
+              - Sid: HttpApi
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                  - apigateway:POST
+                  - apigateway:PUT
+                  - apigateway:PATCH
+                  - apigateway:DELETE
+                  - apigateway:TagResource
+                  - apigateway:UntagResource
+                Resource:
+                  - !Sub "arn:aws:apigateway:${AWS::Region}::/apis"
+                  - !Sub "arn:aws:apigateway:${AWS::Region}::/apis/*"
+                  - !Sub "arn:aws:apigateway:${AWS::Region}::/tags/*"
+
+Outputs:
+  TrustedSubject:
+    Description: The OIDC subject this role accepts. Must match the sub GitHub sends.
+    Value: !If
+      - UseImmutableSubject
+      - !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${RepositoryName}@${RepositoryId}:ref:refs/heads/${Branch}"
+      - !Sub "repo:${GitHubOwner}/${RepositoryName}:ref:refs/heads/${Branch}"
+  RoleArn:
+    Description: Put this in the GitHub repository secret AWS_DEPLOY_ROLE_ARN
+    Value: !GetAtt DeployRole.Arn

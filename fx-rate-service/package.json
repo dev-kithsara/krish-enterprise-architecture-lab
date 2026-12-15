@@ -1,0 +1,31 @@
+{
+  "name": "fx-rate-service",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "tsx src/local/dev-server.ts",
+    "typecheck": "tsc --noEmit",
+    "invoke:health": "cross-env AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local osls invoke local --function health",
+    "invoke:rate": "cross-env AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local osls invoke local --function getRate --path events/get-rate.json",
+    "invoke:rates": "cross-env AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local osls invoke local --function listRates --path events/list-rates.json",
+    "package": "cross-env AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local osls package --stage dev",
+    "deploy": "osls deploy --stage dev",
+    "info": "osls info --stage dev",
+    "remove": "osls remove --stage dev"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.165",
+    "@types/node": "^24.19.5",
+    "cross-env": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "osls": "^4.11.0",
+    "serverless-esbuild": "^1.60.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  }
+}

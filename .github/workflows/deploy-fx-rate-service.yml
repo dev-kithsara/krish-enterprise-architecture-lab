@@ -1,0 +1,94 @@
+name: fx-rate-service
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "fx-rate-service/**"
+      - ".github/workflows/deploy-fx-rate-service.yml"
+  pull_request:
+    paths:
+      - "fx-rate-service/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fx-rate-service-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-west-1
+  STAGE: prod
+
+defaults:
+  run:
+    working-directory: fx-rate-service
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: fx-rate-service/package-lock.json
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Package (builds the CloudFormation template, no deploy)
+        env:
+          AWS_ACCESS_KEY_ID: dummy
+          AWS_SECRET_ACCESS_KEY: dummy
+        run: npx osls package --stage ${{ env.STAGE }} --region ${{ env.AWS_REGION }}
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: fx-rate-service/package-lock.json
+
+      - run: npm ci
+
+      - name: Assume the deploy role through OIDC
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: gh-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Who am I? (proves there are no stored keys)
+        run: aws sts get-caller-identity
+
+      - name: Deploy
+        run: npx osls deploy --stage ${{ env.STAGE }} --region ${{ env.AWS_REGION }}
+
+      - name: Smoke test
+        run: |
+          API_URL=$(aws cloudformation describe-stacks \
+            --stack-name fx-rate-service-${STAGE} \
+            --query "Stacks[0].Outputs[?OutputKey=='HttpApiUrl'].OutputValue" \
+            --output text)
+          echo "API: $API_URL"
+          curl --fail --silent --show-error "$API_URL/health"
+          echo
+          curl --fail --silent --show-error "$API_URL/rates/USD-LKR"
+          echo
+          echo "### fx-rate-service deployed: $API_URL" >> "$GITHUB_STEP_SUMMARY"
