@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { OrdersService } from './orders.service.js';
 import type { PlaceOrderInput } from './orders.service.js';
 
@@ -6,9 +15,10 @@ import type { PlaceOrderInput } from './orders.service.js';
 export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
-  // Stage 1 and 2: 201 Created, because the order is finished when we reply.
+  // STAGE 3: 202 Accepted. We have the order, but it is not finished yet.
+  // The client polls GET /orders/:id to see CONFIRMED or REJECTED.
   @Post()
-  @HttpCode(201)
+  @HttpCode(202)
   place(@Body() body: PlaceOrderInput) {
     return this.orders.placeOrder(body);
   }
