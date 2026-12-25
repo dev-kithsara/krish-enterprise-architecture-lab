@@ -44,19 +44,18 @@ export function validate(input: PlaceOrderInput) {
 }
 
 /**
- * STAGE 3: event-driven.
+ * STAGE 4: transactional outbox.
  *
  *   client -> order-service -> FX (cached)
- *                           -> Postgres: save order as PENDING
- *                           -> Kafka: publish OrderPlaced
- *                           <- 202 Accepted          (inventory not involved yet)
+ *                           -> Postgres, ONE transaction:
+ *                                INSERT order (PENDING)
+ *                                INSERT outbox row (OrderPlaced)
+ *                           <- 202 Accepted
  *
- *   inventory-service consumes OrderPlaced, reserves stock, publishes the result.
- *   order-service consumes the result and marks the order CONFIRMED / REJECTED.
+ *   OutboxRelay (every 500 ms): read unpublished outbox rows -> Kafka -> mark published
  *
- * KNOWN BUG (on purpose): saving to Postgres and publishing to Kafka are two
- * separate writes. If Kafka is down after the INSERT, the order stays PENDING
- * forever. Stage 4 fixes this with the outbox pattern.
+ * Either both rows are saved or neither is. Kafka being down no longer loses
+ * events: they wait in the outbox and are sent when Kafka is back.
  */
 @Injectable()
 export class OrdersService implements OnApplicationBootstrap {
@@ -84,18 +83,6 @@ export class OrdersService implements OnApplicationBootstrap {
     const [fx, fxMs] = await timed(() => this.fx.getRate('USD', currency));
     const total = Number((product.priceUsd * quantity * fx.rate).toFixed(2));
 
-    // Write 1: the database
-    const [order, dbMs] = await timed(() =>
-      this.db
-        .query(
-          `INSERT INTO orders (id, sku, quantity, currency, unit_price_usd, fx_rate, total, status)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING') RETURNING *`,
-          [id, sku, quantity, currency, product.priceUsd, fx.rate, total],
-        )
-        .then((r) => r.rows[0]),
-    );
-
-    // Write 2: Kafka. If this fails, write 1 has already happened. (The dual-write problem.)
     const event: OrderPlaced = {
       eventId: randomUUID(),
       type: 'OrderPlaced',
@@ -104,21 +91,27 @@ export class OrdersService implements OnApplicationBootstrap {
       sku,
       quantity,
     };
-    const [, publishMs] = await timed(() =>
-      this.kafka.publish([
-        { topic: TOPICS.ordersPlaced, key: id, value: event },
-      ]),
+
+    // One local transaction instead of two separate writes. No Kafka call here.
+    const [order, dbMs] = await timed(() =>
+      this.db.transaction(async (tx) => {
+        const { rows } = await tx.query(
+          `INSERT INTO orders (id, sku, quantity, currency, unit_price_usd, fx_rate, total, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'PENDING') RETURNING *`,
+          [id, sku, quantity, currency, product.priceUsd, fx.rate, total],
+        );
+        await tx.query(
+          'INSERT INTO outbox (id, topic, msg_key, payload) VALUES ($1, $2, $3, $4)',
+          [event.eventId, TOPICS.ordersPlaced, id, JSON.stringify(event)],
+        );
+        return rows[0];
+      }),
     );
 
     return {
       order,
       fx: { rate: fx.rate, asOf: fx.asOf, source: fx.source },
-      timings: {
-        fxMs,
-        dbMs,
-        publishMs,
-        totalMs: Math.round(performance.now() - started),
-      },
+      timings: { fxMs, dbMs, totalMs: Math.round(performance.now() - started) },
       next: `GET /orders/${id}`,
     };
   }

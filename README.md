@@ -97,15 +97,15 @@ This repository demonstrates the end-to-end engineering of a distributed e-comme
 
 > **Workload:** `200` orders, `concurrency = 10`, stock reset before every run (`50` hoodies in stock → expected `409 Conflict` once sold out in synchronous stages).
 
-| Stage / Scenario                            | Status Codes          | FX Source Split (`api` / `cache` / `none`) |  Throughput  | p50 Latency | p95 Latency | p99 Latency |
-| :------------------------------------------ | :-------------------- | :----------------------------------------- | :----------: | :---------: | :---------: | :---------: |
-| **Stage 1 — Sync Baseline**                 | `201`: 150, `409`: 50 | `150` / `0` / `50`                         | `29.9 req/s` |  `343 ms`   |  `402 ms`   |  `508 ms`   |
-| **Stage 1 — Break-It (800 ms Inventory)**   | `201`: 150, `409`: 50 | `150` / `0` / `50`                         | `10.7 req/s` |  `949 ms`   |  `975 ms`   |  `1065 ms`  |
-| **Stage 2 — Redis Cold Cache**              | `201`: 150, `409`: 50 | `7` / `143` / `50` _(stampede)_            | `42.2 req/s` |  `220 ms`   |  `280 ms`   |  `462 ms`   |
-| **Stage 2 — Redis Warm Cache**              | `201`: 150, `409`: 50 | `0` / `150` / `50`                         | `44.1 req/s` |  `219 ms`   |  `282 ms`   |  `301 ms`   |
-| **Stage 2 — Break-It (Redis Down, 50 req)** | `201`: 34, `409`: 16  | `37` / `0` / `13` _(fallback)_             | `27.0 req/s` |  `344 ms`   |  `447 ms`   |  `449 ms`   |
-| **Stage 3 — Kafka Event-Driven**            | _TBD (Stage 3 run)_   | _TBD_                                      |    _TBD_     |    _TBD_    |    _TBD_    |    _TBD_    |
-| **Stage 4 — Transactional Outbox**          | _TBD (Stage 4 run)_   | _TBD_                                      |    _TBD_     |    _TBD_    |    _TBD_    |    _TBD_    |
+| Stage / Scenario                            | Status Codes          | FX Source Split (`api` / `cache` / `none`) |  Throughput   | p50 Latency | p95 Latency | p99 Latency |
+| :------------------------------------------ | :-------------------- | :----------------------------------------- | :-----------: | :---------: | :---------: | :---------: |
+| **Stage 1 — Sync Baseline**                 | `201`: 150, `409`: 50 | `150` / `0` / `50`                         | `29.9 req/s`  |  `343 ms`   |  `402 ms`   |  `508 ms`   |
+| **Stage 1 — Break-It (800 ms Inventory)**   | `201`: 150, `409`: 50 | `150` / `0` / `50`                         | `10.7 req/s`  |  `949 ms`   |  `975 ms`   |  `1065 ms`  |
+| **Stage 2 — Redis Cold Cache**              | `201`: 150, `409`: 50 | `7` / `143` / `50` _(stampede)_            | `42.2 req/s`  |  `220 ms`   |  `280 ms`   |  `462 ms`   |
+| **Stage 2 — Redis Warm Cache**              | `201`: 150, `409`: 50 | `0` / `150` / `50`                         | `44.1 req/s`  |  `219 ms`   |  `282 ms`   |  `301 ms`   |
+| **Stage 2 — Break-It (Redis Down, 50 req)** | `201`: 34, `409`: 16  | `37` / `0` / `13` _(fallback)_             | `27.0 req/s`  |  `344 ms`   |  `447 ms`   |  `449 ms`   |
+| **Stage 3 — Kafka Event-Driven**            | `202`: 200            | `10` / `140` / `50`                        | `207.2 req/s` |   `26 ms`   |  `181 ms`   |  `267 ms`   |
+| **Stage 4 — Transactional Outbox**          | `202`: 200            | `10` / `140` / `50`                        | `246.4 req/s` |   `23 ms`   |  `171 ms`   |  `289 ms`   |
 
 ---
 

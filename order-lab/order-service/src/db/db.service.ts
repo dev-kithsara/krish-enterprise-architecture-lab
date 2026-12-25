@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import pg from 'pg';
 import { config } from '../config.js';
 
@@ -17,12 +22,26 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
+
+-- STAGE 4: events waiting to be published, written in the SAME transaction as the order.
+CREATE TABLE IF NOT EXISTS outbox (
+  id            uuid PRIMARY KEY,           -- the event id
+  topic         text        NOT NULL,
+  msg_key       text        NOT NULL,
+  payload       jsonb       NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  published_at  timestamptz                 -- NULL = not sent to Kafka yet
+);
+CREATE INDEX IF NOT EXISTS outbox_unpublished ON outbox (created_at) WHERE published_at IS NULL;
 `;
 
 @Injectable()
 export class DbService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DbService.name);
-  readonly pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+  readonly pool = new pg.Pool({
+    connectionString: config.databaseUrl,
+    max: 10,
+  });
 
   async onModuleInit() {
     await this.pool.query(SCHEMA);
@@ -33,7 +52,10 @@ export class DbService implements OnModuleInit, OnModuleDestroy {
     await this.pool.end();
   }
 
-  query<T extends pg.QueryResultRow = any>(sql: string, params: unknown[] = []) {
+  query<T extends pg.QueryResultRow = any>(
+    sql: string,
+    params: unknown[] = [],
+  ) {
     return this.pool.query<T>(sql, params);
   }
 
