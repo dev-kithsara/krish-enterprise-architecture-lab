@@ -11,7 +11,7 @@
 
 > **Industry-Supervised Architecture Project — Deep Root Series**
 > Built for **IS3221: Contemporary Topics in Software Development** at the **University of Colombo School of Computing (UCSC)**, under the industry supervision and guest mentorship of **Krishantha Dinesh** _(Chief Architect, Brandix Digital)_.
-> **Author:** K.K.D. Silva ([@dev-kithsara](https://github.com/dev-kithsara)) — Computer Science / Software Engineering Undergraduate, UCSC.
+> **Author:** K.K.D. Silva ([@dev-kithsara](https://github.com/dev-kithsara)) — Undergraduate, UCSC.
 
 > 📄 **Full lab report (PDF):** [23020997_krish-enterprise-architecture-lab_Report.pdf](./23020997_krish-enterprise-architecture-lab_Report.pdf)
 
